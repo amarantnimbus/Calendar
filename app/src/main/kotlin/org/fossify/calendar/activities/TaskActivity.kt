@@ -605,7 +605,7 @@ class TaskActivity : SimpleActivity() {
                 }
             }
         } else {
-            storeTask(wasRepeatable)
+            ensureBackgroundThread { storeTask(wasRepeatable) }
         }
     }
 
@@ -679,20 +679,26 @@ class TaskActivity : SimpleActivity() {
             }
             when (it) {
                 EDIT_SELECTED_OCCURRENCE -> {
-                    eventsHelper.editSelectedOccurrence(mTask, mTaskOccurrenceTS, true) {
+                    ensureBackgroundThread {
+                        eventsHelper.editSelectedOccurrence(mTask, mTaskOccurrenceTS, true) {
                         finish()
+                    }
                     }
                 }
 
                 EDIT_FUTURE_OCCURRENCES -> {
-                    eventsHelper.editFutureOccurrences(mTask, mTaskOccurrenceTS, true) {
+                    ensureBackgroundThread {
+                        eventsHelper.editFutureOccurrences(mTask, mTaskOccurrenceTS, true) {
                         finish()
+                    }
                     }
                 }
 
                 EDIT_ALL_OCCURRENCES -> {
-                    eventsHelper.editAllOccurrences(mTask, mOriginalStartTS, showToasts = true) {
+                    ensureBackgroundThread {
+                        eventsHelper.editAllOccurrences(mTask, mOriginalStartTS, showToasts = true) {
                         finish()
+                    }
                     }
                 }
             }

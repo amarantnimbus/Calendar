@@ -16,6 +16,7 @@ import org.fossify.commons.adapters.MyRecyclerViewAdapter
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.helpers.MEDIUM_ALPHA
@@ -133,6 +134,55 @@ class DayEventsAdapter(activity: SimpleActivity, val events: ArrayList<Event>, r
             eventItemInitial.setTextColor(newTextColor)
             eventItemTaskImage.setImageDrawable(TaskMarkDrawable(taskDone, onCard, cardColor))
             eventItemTaskImage.visibility = if (taskLike) View.VISIBLE else View.INVISIBLE
+            val touch = (6 * activity.resources.displayMetrics.density).toInt()
+            val size = (30 * activity.resources.displayMetrics.density).toInt()
+            eventItemTaskImage.layoutParams = eventItemTaskImage.layoutParams.apply { width = size; height = size }
+            eventItemTaskImage.setPadding(touch, touch, touch, touch)
+            if (taskLike) {
+                eventItemTaskImage.setOnClickListener { toggleDone(event) }
+            } else {
+                eventItemTaskImage.setOnClickListener(null)
+                eventItemTaskImage.isClickable = false
+            }
+        }
+    }
+
+    /** Tapping the circle marks the task done or undone without opening it; the writing is done in the background. */
+    private fun toggleDone(event: Event) {
+        val id = event.id ?: return
+        val occurrenceTS = event.startTS
+        val nowDone = !(event.isTaskCompleted() || event.isTaskMarkedDone())
+
+        // the card changes at once
+        if (event.isTaskMarked()) {
+            event.description = org.fossify.calendar.helpers.DayIcons.withDone(event.description, nowDone)
+        } else {
+            event.flags = if (nowDone) event.flags or org.fossify.calendar.helpers.FLAG_TASK_COMPLETED else event.flags and org.fossify.calendar.helpers.FLAG_TASK_COMPLETED.inv()
+        }
+        val position = events.indexOf(event)
+        if (position >= 0) notifyItemChanged(position)
+
+        val app = activity.applicationContext
+        ensureBackgroundThread {
+            try {
+                val fresh = app.eventsDB.getEventWithId(id) ?: return@ensureBackgroundThread
+                if (fresh.isTaskMarked()) {
+                    fresh.description = org.fossify.calendar.helpers.DayIcons.withDone(fresh.description, nowDone)
+                    fresh.lastUpdated = System.currentTimeMillis()
+                    app.eventsHelper.updateEvent(fresh, updateAtCalDAV = true, showToasts = false) {}
+                } else if (fresh.isTask()) {
+                    val task = app.eventsDB.getTaskWithId(id) ?: fresh
+                    app.updateTaskCompletion(task.copy(startTS = occurrenceTS), nowDone)
+                } else {
+                    return@ensureBackgroundThread
+                }
+                app.updateWidgets()
+                org.fossify.calendar.helpers.RefreshBus.changed()
+                org.fossify.calendar.helpers.TailscaleSync.pushChanges(app)
+            } catch (e: Exception) {
+                activity.runOnUiThread { activity.toast(R.string.save_failed) }
+                org.fossify.calendar.helpers.RefreshBus.changed()
+            }
         }
     }
 

@@ -303,10 +303,12 @@ class EventActivity : SimpleActivity() {
                 if (it) {
                     saveCurrentEvent()
                 } else {
+                    clearChecklistDraft()
                     discard()
                 }
             }
         } else {
+            clearChecklistDraft()
             discard()
         }
     }
@@ -348,6 +350,12 @@ class EventActivity : SimpleActivity() {
             putBoolean(IS_NEW_EVENT, mIsNewEvent)
             putLong(ORIGINAL_START_TS, mOriginalStartTS)
             putLong(ORIGINAL_END_TS, mOriginalEndTS)
+
+            // the checklist is not part of the event until it is saved: it is kept here too
+            putBooleanArray("ck_done", BooleanArray(mChecklist.size) { mChecklist[it].done })
+            putStringArray("ck_text", Array(mChecklist.size) { mChecklist[it].text })
+            putBoolean("ck_shown", mChecklistShown)
+            putBoolean("ck_saved", true)
         }
     }
 
@@ -397,12 +405,78 @@ class EventActivity : SimpleActivity() {
             mOriginalEndTS = getLong(ORIGINAL_END_TS)
         }
 
+        if (savedInstanceState.getBoolean("ck_saved", false)) {
+            val done = savedInstanceState.getBooleanArray("ck_done") ?: BooleanArray(0)
+            val text = savedInstanceState.getStringArray("ck_text") ?: emptyArray()
+            mChecklist.clear()
+            for (i in text.indices) {
+                mChecklist.add(DayIcons.CheckItem(done.getOrElse(i) { false }, text[i]))
+            }
+            mChecklistShown = savedInstanceState.getBoolean("ck_shown", false) || mChecklist.isNotEmpty()
+            mChecklistAdapter?.notifyDataSetChanged()
+            updateChecklistUi()
+        }
+
         checkRepeatTexts(mRepeatInterval)
         checkRepeatRule()
         updateTexts()
         updateCalendar()
         checkAttendees()
         updateActionBarTitle()
+    }
+
+    // ---- draft of the checklist: kept when the screen is left without pressing the check ----
+    private var mDraftDisabled = false
+
+    private fun draftPrefs() = getSharedPreferences("checklist_drafts", MODE_PRIVATE)
+
+    private fun draftKey(): String? {
+        if (!::mEvent.isInitialized) return null
+        val id = mEvent.id ?: return null
+        return "e$id"
+    }
+
+    private fun saveChecklistDraft() {
+        if (mDraftDisabled) return
+        val key = draftKey() ?: return
+        val original = DayIcons.checklistOf(mEvent.description)
+        val current = mChecklist.map { DayIcons.CheckItem(it.done, it.text) }
+        if (current == original) {
+            draftPrefs().edit().remove(key).apply()
+            return
+        }
+        val json = Gson().toJson(mapOf("t" to System.currentTimeMillis(), "items" to current))
+        draftPrefs().edit().putString(key, json).apply()
+    }
+
+    private fun loadChecklistDraft(): List<DayIcons.CheckItem>? {
+        val key = draftKey() ?: return null
+        val raw = draftPrefs().getString(key, null) ?: return null
+        return try {
+            val obj = Gson().fromJson(raw, com.google.gson.JsonObject::class.java)
+            val time = obj.get("t").asLong
+            if (System.currentTimeMillis() - time > 3L * 24 * 3600 * 1000) {
+                draftPrefs().edit().remove(key).apply()
+                return null
+            }
+            obj.getAsJsonArray("items").map {
+                val o = it.asJsonObject
+                DayIcons.CheckItem(o.get("done").asBoolean, o.get("text").asString)
+            }
+        } catch (e: Exception) {
+            draftPrefs().edit().remove(key).apply()
+            null
+        }
+    }
+
+    private fun clearChecklistDraft() {
+        mDraftDisabled = true
+        draftKey()?.let { draftPrefs().edit().remove(it).apply() }
+    }
+
+    override fun onPause() {
+        saveChecklistDraft()
+        super.onPause()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
@@ -1022,6 +1096,11 @@ class EventActivity : SimpleActivity() {
         mTaskDone = mIsTaskMarked && DayIcons.isDone(mEvent.description)
         mChecklist.clear()
         mChecklist.addAll(DayIcons.checklistOf(mEvent.description))
+        // an unsaved checklist left from before (the screen was closed without the check) comes back
+        loadChecklistDraft()?.let {
+            mChecklist.clear()
+            mChecklist.addAll(it)
+        }
         setupChecklist()
         updateProjectRow()
         updateDayIcon()
@@ -1851,6 +1930,8 @@ class EventActivity : SimpleActivity() {
 
     /** The screen closes at once; the writing goes on in the background. */
     private fun closeNow() {
+        mDraftDisabled = true
+        clearChecklistDraft()
         hideKeyboard()
         runOnUiThread { finish() }
     }
@@ -2043,13 +2124,26 @@ class EventActivity : SimpleActivity() {
 
         // recreate the event if it was moved in a different CalDAV calendar
         if (mEvent.id != null && oldSource != newSource && oldSource != SOURCE_IMPORTED_ICS) {
-            if (mRepeatInterval > 0 && wasRepeatable) {
-                eventsHelper.applyOriginalStartEndTimes(mEvent, mOriginalStartTS, mOriginalEndTS)
+            // the database work stays off the main thread: the app must not freeze after pressing the check
+            ensureBackgroundThread {
+                try {
+                    if (mRepeatInterval > 0 && wasRepeatable) {
+                        eventsHelper.applyOriginalStartEndTimes(mEvent, mOriginalStartTS, mOriginalEndTS)
+                    }
+                    eventsHelper.deleteEvent(mEvent.id!!, true)
+                    mEvent.id = null
+                    runOnUiThread { storeOrAskPermission(wasRepeatable) }
+                } catch (e: Exception) {
+                    reportSaveError(e)
+                }
             }
-            eventsHelper.deleteEvent(mEvent.id!!, true)
-            mEvent.id = null
+            return
         }
 
+        storeOrAskPermission(wasRepeatable)
+    }
+
+    private fun storeOrAskPermission(wasRepeatable: Boolean) {
         if (mEvent.getReminders().isNotEmpty()) {
             handleNotificationPermission { granted ->
                 if (granted) {
@@ -2065,7 +2159,7 @@ class EventActivity : SimpleActivity() {
                 }
             }
         } else {
-            storeEvent(wasRepeatable)
+            ensureBackgroundThread { storeEvent(wasRepeatable) }
         }
     }
 
@@ -2114,33 +2208,39 @@ class EventActivity : SimpleActivity() {
             }
             when (it) {
                 EDIT_SELECTED_OCCURRENCE -> {
-                    eventsHelper.editSelectedOccurrence(
+                    ensureBackgroundThread {
+                        eventsHelper.editSelectedOccurrence(
                         event = mEvent,
                         eventOccurrenceTS = mEventOccurrenceTS,
                         showToasts = true
                     ) {
                         pushAndFinish()
+                    }
                     }
                 }
 
                 EDIT_FUTURE_OCCURRENCES -> {
-                    eventsHelper.editFutureOccurrences(
+                    ensureBackgroundThread {
+                        eventsHelper.editFutureOccurrences(
                         event = mEvent,
                         eventOccurrenceTS = mEventOccurrenceTS,
                         showToasts = true
                     ) {
                         pushAndFinish()
                     }
+                    }
                 }
 
                 EDIT_ALL_OCCURRENCES -> {
-                    eventsHelper.editAllOccurrences(
+                    ensureBackgroundThread {
+                        eventsHelper.editAllOccurrences(
                         event = mEvent,
                         originalStartTS = mOriginalStartTS,
                         originalEndTS = mOriginalEndTS,
                         showToasts = true
                     ) {
                         pushAndFinish()
+                    }
                     }
                 }
             }

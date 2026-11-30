@@ -276,6 +276,19 @@
                 android:resource="@xml/widget_date_info" />
         </receiver>
 
+        <activity
+            android:name=".activities.WidgetClickActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".helpers.WidgetListService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
         <service
             android:name=".services.WidgetService"
             android:exported="true"

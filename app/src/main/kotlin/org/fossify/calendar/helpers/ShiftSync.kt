@@ -15,6 +15,7 @@ import org.joda.time.DateTimeZone
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.TreeMap
+import org.fossify.commons.helpers.ensureBackgroundThread
 
 /**
  * Keeps the shift settings the same on every phone that uses the same CalDAV calendar.
@@ -48,6 +49,14 @@ object ShiftSync {
     }
 
     fun isConfigEvent(event: Event) = event.title == TITLE
+
+    private const val STAMP_KEY = "stamp="
+
+    /** Moment (ms) written inside the copy when it was saved; 0 for old copies that have none. */
+    private fun stampOf(event: Event): Long {
+        val line = event.description.lines().firstOrNull { it.startsWith(STAMP_KEY) } ?: return 0L
+        return line.substring(STAMP_KEY.length).trim().toLongOrNull() ?: 0L
+    }
 
     private fun currentValues(context: Context, config: Config = context.config): TreeMap<String, String> {
         val values = TreeMap<String, String>()
@@ -137,7 +146,29 @@ object ShiftSync {
         val junts = context.config.juntsCalendarId
         val inJunts = events.filter { it.calendarId == junts }
         val pool = if (junts > 0 && inJunts.isNotEmpty()) inJunts else events
-        return pool.sortedWith(compareByDescending<Event> { it.startTS }.thenByDescending { it.lastUpdated }).first()
+        // the moment written inside the copy is the most reliable: the server dates can be the same or odd
+        return pool.sortedWith(
+            compareByDescending<Event> { stampOf(it) }
+                .thenByDescending { it.startTS }
+                .thenByDescending { it.lastUpdated }
+        ).first()
+    }
+
+    /**
+     * Any phone (also the ones that only read) keeps the most recent copy and deletes the rest,
+     * here and on the server. The chosen copy is never deleted. Returns true if something was deleted.
+     */
+    private fun deleteOlderCopies(context: Context, copies: List<Event>, keep: Event): Boolean {
+        var deleted = false
+        copies.filter { it.id != null && it.id != keep.id }.forEach {
+            try {
+                context.eventsHelper.deleteEvent(it.id!!, true)
+                deleted = true
+            } catch (e: Exception) {
+                context.config.shiftLastError = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(200)
+            }
+        }
+        return deleted
     }
 
     /** The writable synced calendar where the hidden event should live: "Junts" first. */
@@ -178,6 +209,10 @@ object ShiftSync {
         return try {
             val allCopies = configEvents(context)
             val remoteEvent = pickConfigEvent(context, allCopies)
+            if (remoteEvent != null && allCopies.size > 1 && deleteOlderCopies(context, allCopies, remoteEvent)) {
+                val app = context.applicationContext
+                ensureBackgroundThread { TailscaleSync.pushChanges(app) }
+            }
             val remoteValues = remoteEvent?.let { parse(it.description) }
             val remoteText = remoteValues?.let { canonical(it) }
             val localText = canonical(currentValues(context))
@@ -216,7 +251,7 @@ object ShiftSync {
                 // the event is gone (it did not survive a sync): write it again
                 push(context, null, localText)
                 false
-            } else if (remoteEvent != null && needsCleanup(context, allCopies, remoteEvent)) {
+            } else if (remoteEvent != null && needsCleanup(context, listOf(remoteEvent), remoteEvent)) {
                 // old or duplicated copies: leave one, in the shared calendar
                 push(context, remoteEvent, localText)
                 false
@@ -256,7 +291,7 @@ object ShiftSync {
                 val calName = context.eventsHelper.getCalendarsSync().firstOrNull { it.id == newest.calendarId }
                     ?.let { it.caldavDisplayName.ifEmpty { it.title } } ?: "?"
                 sb.append("\n").append(context.getString(R.string.shift_status_calendar, calName))
-                sb.append("\n").append(context.getString(R.string.shift_status_event_date, formatTime(newest.lastUpdated)))
+                sb.append("\n").append(context.getString(R.string.shift_status_event_date, formatTime(stampOf(newest).takeIf { it > 0L } ?: newest.lastUpdated)))
             }
         } catch (e: Exception) {
             sb.append(e.javaClass.simpleName)
@@ -350,7 +385,7 @@ object ShiftSync {
     }
 
     private fun push(context: Context, existing: Event?, text: String) {
-        val description = "$HEADER\n$text\n\n$NOTE"
+        val description = "$HEADER\n$STAMP_KEY${System.currentTimeMillis()}\n$text\n\n$NOTE"
         val config = context.config
         val chosen = chooseCalendar(context)
         val copies = configEvents(context)
