@@ -460,4 +460,27 @@
     <string name="checklist_remove_confirm">¿Quitar toda la lista?</string>
     <string name="checklist_item_hint">Elemento</string>
     <string name="checklist_remove_item">Quitar el elemento</string>
+    <string name="checklist_hidden">%d ocultos</string>
+    <string name="icon_envelope">Sobre (correo, paquete)</string>
+    <string name="medical_title">Cita médica</string>
+    <string name="medical_specialty">Especialidad</string>
+    <string name="medical_specialty_hint">Endocrinología, Dentista…</string>
+    <string name="medical_type">Tipo</string>
+    <string name="medical_type_visita">Visita</string>
+    <string name="medical_type_analitica">Analítica</string>
+    <string name="medical_type_prova">Prueba</string>
+    <string name="medical_type_intervencio">Intervención</string>
+    <string name="medical_when">Fecha y hora</string>
+    <string name="medical_location_hint">Centro o lugar (opcional)</string>
+    <string name="medical_forecast">Previsión de resultados</string>
+    <string name="medical_forecast_clear">Borrar la fecha</string>
+    <string name="medical_forecast_none">Sin fecha</string>
+    <string name="medical_title_label">Título</string>
+    <string name="medical_normal_editor">Editor normal</string>
+    <string name="medical_specialty_required">Escribe la especialidad</string>
+    <string name="medical_delete_confirm">¿Borrar esta cita?</string>
+    <string name="medical_results_blood">Resultados analítica</string>
+    <string name="medical_results_test">Resultados prueba</string>
+    <string name="medical_no_calendar">No hay ningún calendario llamado Marina</string>
+    <string name="medical_button">Cita médica</string>
 </resources>

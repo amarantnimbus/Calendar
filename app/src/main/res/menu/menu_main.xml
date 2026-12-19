@@ -65,10 +65,21 @@
         android:title="@string/tailscale"
         app:showAsAction="always" />
     <item
+        android:id="@+id/medical"
+        android:icon="@drawable/ic_day_doctor"
+        android:title="@string/medical_button"
+        android:visible="false"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/settings"
         android:icon="@drawable/ic_settings_cog_vector"
         android:title="@string/settings"
         app:showAsAction="always" />
+    <item
+        android:id="@+id/settings_overflow"
+        android:title="@string/settings"
+        android:visible="false"
+        app:showAsAction="never" />
     <item
         android:id="@+id/about"
         android:icon="@drawable/ic_info_vector"

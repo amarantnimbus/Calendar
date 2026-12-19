@@ -13,6 +13,7 @@ object DayIcons {
     val all = listOf(
         Icon("period", R.drawable.ic_day_period, R.string.icon_period),
         Icon("doctor", R.drawable.ic_day_doctor, R.string.icon_doctor),
+        Icon("envelope", R.drawable.ic_day_envelope, R.string.icon_envelope),
         Icon("dentist", R.drawable.ic_day_dentist, R.string.icon_dentist),
         Icon("trip", R.drawable.ic_day_trip, R.string.icon_trip),
         Icon("vacation", R.drawable.ic_day_vacation, R.string.icon_vacation),
@@ -44,7 +45,7 @@ object DayIcons {
     fun iconOf(description: String): Icon? = byKey(keyOf(description))
 
     // hidden flags that travel in the description too: pending event "[[PD]]" and event color "[[CL:rrggbb]]"
-    private val extraRegex = Regex("\\n?\\[\\[(?:PD|TK|TD|CL:[0-9A-Fa-f]{6}|FX:[^\\]]*|CK:[01]:[^\\]\\n]*)\\]\\]")
+    private val extraRegex = Regex("\\n?\\[\\[(?:PD|TK|TD|CL:[0-9A-Fa-f]{6}|FX:[^\\]]*|(?:CK|CS|CH):[01]:[^\\]\\n]*)\\]\\]")
     private val doneRegex = Regex("\\n?\\[\\[TD\\]\\]")
     const val TASK_MARKER = "[[TK]]"
     const val DONE_MARKER = "[[TD]]"
@@ -73,26 +74,68 @@ object DayIcons {
         return (0xFF000000 or hex.toLong(16)).toInt()
     }
 
-    fun strip(description: String): String = extraRegex.replace(regex.replace(description, ""), "").trimEnd()
+    // any other hidden marker "[[AB]]" or "[[AB:value]]" (two capital letters), for instance the ones written by the
+    // Metges web app: never shown in the text, and kept untouched when the event is saved
+    private val otherRegex = Regex("\\n?\\[\\[(?!FS:)([A-Z]{2})(?::[^\\]\\n]*)?\\]\\]")
+    private val ownMarkers = setOf("IC", "PD", "TK", "TD", "CL", "FX", "CK", "CS", "CH")
+
+    fun strip(description: String): String =
+        otherRegex.replace(extraRegex.replace(regex.replace(description, ""), ""), "").trimEnd()
+
+    /** The hidden marker lines that this screen does not know (ME, MT, MI, RD, MR, MA...), as they were written. */
+    fun extrasOf(description: String): String =
+        otherRegex.findAll(description).filter { it.groupValues[1] !in ownMarkers }.joinToString("") { "\n" + it.value.trimStart('\n') }
+
+    /** The description with the unknown marker lines [extras] (from [extrasOf]) added at the end. */
+    fun withExtras(description: String, extras: String): String = description + extras
+
+    /** Value of a marker like "[[ME:value]]", or null. */
+    fun markerValue(description: String, name: String): String? =
+        Regex("\\[\\[" + name + ":([^\\]\\n]*)\\]\\]").find(description)?.groupValues?.get(1)
+
+    /** Same description with the marker [name] set to [value] (or removed when null), written at the end. */
+    fun setMarker(description: String, name: String, value: String?): String {
+        val base = Regex("\\n?\\[\\[" + name + "(?::[^\\]\\n]*)?\\]\\]").replace(description, "").trimEnd()
+        return if (value == null) base else "$base\n[[$name:$value]]"
+    }
 
     /** The description as the person wrote it, without the hidden markers (icon and project). */
     fun visibleText(description: String): String = strip(FacturaScripts.stripMarker(description))
 
-    // checklist items travel as hidden lines "[[CK:0:text]]" (0 = pending, 1 = done), in order
-    data class CheckItem(var done: Boolean, var text: String)
+    // checklist items travel as hidden lines in order: "[[CK:0:text]]" (0 = pending, 1 = done);
+    // "[[CS:d:text]]" is a sub-item (indented) and "[[CH:d:text]]" a title whose sub-items are hidden
+    data class CheckItem(var done: Boolean, var text: String, var level: Int = 0, var collapsed: Boolean = false)
 
-    private val checkRegex = Regex("\\n?\\[\\[CK:([01]):([^\\]\\n]*)\\]\\]")
+    private val checkRegex = Regex("\\n?\\[\\[(CK|CS|CH):([01]):([^\\]\\n]*)\\]\\]")
 
     fun checklistOf(description: String): List<CheckItem> =
-        checkRegex.findAll(description).map { CheckItem(it.groupValues[1] == "1", it.groupValues[2]) }.toList()
+        checkRegex.findAll(description).map {
+            val kind = it.groupValues[1]
+            CheckItem(it.groupValues[2] == "1", it.groupValues[3], if (kind == "CS") 1 else 0, kind == "CH")
+        }.toList()
+
+    /** True when the item at [index] is a title: not indented and followed by at least one sub-item. */
+    fun isTitle(items: List<CheckItem>, index: Int) =
+        index in items.indices && items[index].level == 0 && index + 1 < items.size && items[index + 1].level == 1
 
     /** Items with text, as they will be stored. */
-    fun cleanChecklist(items: List<CheckItem>): List<CheckItem> =
-        items.map { CheckItem(it.done, it.text.replace('\n', ' ').replace(']', ')').trim()) }.filter { it.text.isNotEmpty() }
+    fun cleanChecklist(items: List<CheckItem>): List<CheckItem> {
+        val result = items
+            .map { CheckItem(it.done, it.text.replace('\n', ' ').replace(']', ')').trim(), it.level, it.collapsed) }
+            .filter { it.text.isNotEmpty() }
+        result.forEachIndexed { i, item ->
+            if (i == 0) item.level = 0
+            if (item.level != 0 || !isTitle(result, i)) item.collapsed = false
+        }
+        return result
+    }
 
-    /** Done / total of a description's checklist, or null when it has none. */
+    /** The items that count for progress: everything except the titles. */
+    fun countable(items: List<CheckItem>): List<CheckItem> = items.filterIndexed { i, _ -> !isTitle(items, i) }
+
+    /** Done / total of a description's checklist (titles do not count), or null when it has none. */
     fun progressOf(description: String): Pair<Int, Int>? {
-        val items = checklistOf(description)
+        val items = countable(cleanChecklist(checklistOf(description)))
         if (items.isEmpty()) return null
         return Pair(items.count { it.done }, items.size)
     }
@@ -104,7 +147,8 @@ object DayIcons {
         color: Int = 0,
         task: Boolean = false,
         done: Boolean = false,
-        checklist: List<CheckItem>? = null
+        checklist: List<CheckItem>? = null,
+        extras: String = ""
     ): String {
         val items = cleanChecklist(checklist ?: checklistOf(description))
         var result = strip(description)
@@ -123,7 +167,11 @@ object DayIcons {
         if (color != 0) {
             result += "\n[[CL:%06X]]".format(color and 0xFFFFFF)
         }
-        items.forEach { result += "\n[[CK:${if (it.done) 1 else 0}:${it.text}]]" }
+        items.forEach {
+            val kind = if (it.level == 1) "CS" else if (it.collapsed) "CH" else "CK"
+            result += "\n[[$kind:${if (it.done) 1 else 0}:${it.text}]]"
+        }
+        result += extras
         return result
     }
 }

@@ -131,6 +131,8 @@ class DayEventsAdapter(activity: SimpleActivity, val events: ArrayList<Event>, r
             eventItemTime.setTextColor(newTextColor)
             eventItemTitle.setTextColor(newTextColor)
             eventItemDescription.setTextColor(newTextColor)
+            eventItemDescription.setLinkTextColor(newTextColor)
+            org.fossify.calendar.helpers.LinkText.apply(eventItemDescription)
             eventItemInitial.setTextColor(newTextColor)
             eventItemTaskImage.setImageDrawable(TaskMarkDrawable(taskDone, onCard, cardColor))
             eventItemTaskImage.visibility = if (taskLike) View.VISIBLE else View.INVISIBLE

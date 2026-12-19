@@ -460,4 +460,27 @@
     <string name="checklist_remove_confirm">Vols treure tota la llista?</string>
     <string name="checklist_item_hint">Element</string>
     <string name="checklist_remove_item">Esborra l\'element</string>
+    <string name="checklist_hidden">%d ocults</string>
+    <string name="icon_envelope">Sobre (correu, paquet)</string>
+    <string name="medical_title">Cita mèdica</string>
+    <string name="medical_specialty">Especialitat</string>
+    <string name="medical_specialty_hint">Endocrinologia, Dentista…</string>
+    <string name="medical_type">Tipus</string>
+    <string name="medical_type_visita">Visita</string>
+    <string name="medical_type_analitica">Analítica</string>
+    <string name="medical_type_prova">Prova</string>
+    <string name="medical_type_intervencio">Intervenció</string>
+    <string name="medical_when">Data i hora</string>
+    <string name="medical_location_hint">Centre o lloc (opcional)</string>
+    <string name="medical_forecast">Previsió de resultats</string>
+    <string name="medical_forecast_clear">Esborra la data</string>
+    <string name="medical_forecast_none">Sense data</string>
+    <string name="medical_title_label">Títol</string>
+    <string name="medical_normal_editor">Editor normal</string>
+    <string name="medical_specialty_required">Escriu l\'especialitat</string>
+    <string name="medical_delete_confirm">Vols esborrar aquesta cita?</string>
+    <string name="medical_results_blood">Resultats analítica</string>
+    <string name="medical_results_test">Resultats prova</string>
+    <string name="medical_no_calendar">No hi ha cap calendari anomenat Marina</string>
+    <string name="medical_button">Cita mèdica</string>
 </resources>

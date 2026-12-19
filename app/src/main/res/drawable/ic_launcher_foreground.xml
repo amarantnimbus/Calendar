@@ -1,3 +1,34 @@
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:gravity="fill"
-    android:src="@drawable/ic_launcher_art" />
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="892.5"
+    android:viewportHeight="892.5">
+    <group
+        android:pivotX="305.5"
+        android:pivotY="296.5"
+        android:scaleX="0.9"
+        android:scaleY="0.9"
+        android:translateX="140.75"
+        android:translateY="149.75">
+        <path
+            android:pathData="M100 440 L100 195 Q100 140 155 140 L445 140 Q500 140 500 195 L500 355"
+            android:strokeColor="#12306E"
+            android:strokeWidth="24"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path android:fillColor="#12306E" android:pathData="M171 107 a19 19 0 0 1 38 0 L209 161 a19 19 0 0 1 -38 0 Z M389 107 a19 19 0 0 1 38 0 L427 161 a19 19 0 0 1 -38 0 Z" />
+        <path android:fillColor="#12306E" android:pathData="M264 360 235.6 313.5H205.5V360H179.9V237.5H241.1Q263 237.5 274.9 247Q286.8 256.4 286.8 274Q286.8 286.9 279.5 296.2Q272.2 305.6 259.8 308.5L292.9 360ZM261 275.1Q261 257.4 238.4 257.4H205.5V293.6H239.1Q249.9 293.6 255.4 288.7Q261 283.9 261 275.1Z M408.3 360V285.8Q408.3 283.3 408.4 280.7Q408.4 278.2 409.2 259.1Q403 282.5 400.1 291.7L378 360H359.8L337.7 291.7L328.4 259.1Q329.4 279.3 329.4 285.8V360H306.7V237.5H341L362.9 306L364.8 312.6L369 329.1L374.4 309.4L397 237.5H431.1V360Z" />
+        
+        <path android:pathData="M60 438 C92 528 212 548 305 506 C398 464 470 372 557 392 C468 366 392 414 312 446 C212 488 100 478 60 438 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="60" android:startY="0" android:endX="556" android:endY="0" android:type="linear">
+                    <item android:color="#1B3FB8" android:offset="0.0"/>
+                    <item android:color="#1C7FA8" android:offset="0.5"/>
+                    <item android:color="#34B24A" android:offset="1.0"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

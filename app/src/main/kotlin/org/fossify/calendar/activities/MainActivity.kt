@@ -259,6 +259,7 @@ class MainActivity : SimpleActivity(), RefreshRecyclerViewListener {
         super.onResume()
         org.fossify.calendar.helpers.RefreshBus.listener = { refreshViewPager() }
         watchNetworkForTailscaleIcon()
+        checkMarinaCalendar()
         mSearchHandler.removeCallbacks(mSearchWatcher)
         mSearchHandler.post(mSearchWatcher)
         updateTailscaleIcon()
@@ -342,6 +343,23 @@ class MainActivity : SimpleActivity(), RefreshRecyclerViewListener {
         }
     }
 
+    private var mHasMarina = false
+
+    private fun checkMarinaCalendar() {
+        ensureBackgroundThread {
+            val has = org.fossify.calendar.helpers.Medical.findMarina(this) != null
+            if (has != mHasMarina) {
+                mHasMarina = has
+                runOnUiThread { if (!isDestroyed) refreshMenuItems() }
+            }
+        }
+    }
+
+    private fun openMedicalForm() {
+        hideKeyboard()
+        startActivity(Intent(this, MedicalActivity::class.java))
+    }
+
     fun refreshMenuItems() {
         if (binding.fabExtendedOverlay.isVisible()) {
             hideExtendedFab()
@@ -354,6 +372,10 @@ class MainActivity : SimpleActivity(), RefreshRecyclerViewListener {
             findItem(R.id.print).isVisible = config.storedView != MONTHLY_DAILY_VIEW
             findItem(R.id.filter).isVisible = false
             findItem(R.id.pending_events).isVisible = config.workFeatures
+            // with a calendar named Marina the stethoscope opens the medical form and Configuració moves to the overflow menu
+            findItem(R.id.medical).isVisible = mHasMarina
+            findItem(R.id.settings).isVisible = !mHasMarina
+            findItem(R.id.settings_overflow).isVisible = mHasMarina
             findItem(R.id.go_to_today).isVisible =
                 shouldGoToTodayBeVisible && !binding.mainMenu.isSearchOpen
             findItem(R.id.go_to_date).isVisible = config.storedView != EVENTS_LIST_VIEW
@@ -539,7 +561,8 @@ class MainActivity : SimpleActivity(), RefreshRecyclerViewListener {
                 R.id.add_birthdays -> tryAddBirthdays()
                 R.id.add_anniversaries -> tryAddAnniversaries()
                 R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
-                R.id.settings -> launchSettings()
+                R.id.settings, R.id.settings_overflow -> launchSettings()
+                R.id.medical -> openMedicalForm()
                 R.id.about -> launchAbout()
                 else -> return@setOnMenuItemClickListener false
             }

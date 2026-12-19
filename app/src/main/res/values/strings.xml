@@ -515,4 +515,27 @@
     <string name="checklist_remove_confirm">Remove the whole checklist?</string>
     <string name="checklist_item_hint">Item</string>
     <string name="checklist_remove_item">Remove item</string>
+    <string name="checklist_hidden">%d hidden</string>
+    <string name="icon_envelope">Envelope (mail, parcel)</string>
+    <string name="medical_title">Medical appointment</string>
+    <string name="medical_specialty">Specialty</string>
+    <string name="medical_specialty_hint">Endocrinology, Dentist…</string>
+    <string name="medical_type">Type</string>
+    <string name="medical_type_visita">Visit</string>
+    <string name="medical_type_analitica">Blood test</string>
+    <string name="medical_type_prova">Test</string>
+    <string name="medical_type_intervencio">Procedure</string>
+    <string name="medical_when">Date and time</string>
+    <string name="medical_location_hint">Centre or place (optional)</string>
+    <string name="medical_forecast">Expected results</string>
+    <string name="medical_forecast_clear">Clear the date</string>
+    <string name="medical_forecast_none">No date</string>
+    <string name="medical_title_label">Title</string>
+    <string name="medical_normal_editor">Normal editor</string>
+    <string name="medical_specialty_required">Write the specialty</string>
+    <string name="medical_delete_confirm">Delete this appointment?</string>
+    <string name="medical_results_blood">Blood test results</string>
+    <string name="medical_results_test">Test results</string>
+    <string name="medical_no_calendar">There is no calendar named Marina</string>
+    <string name="medical_button">Medical appointment</string>
 </resources>

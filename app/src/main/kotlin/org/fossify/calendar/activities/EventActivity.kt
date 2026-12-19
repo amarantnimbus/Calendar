@@ -255,6 +255,19 @@ class EventActivity : SimpleActivity() {
                 return@ensureBackgroundThread
             }
 
+            // a medical appointment is edited in its own form (the normal editor stays reachable from there)
+            if (event != null && savedInstanceState == null
+                && !intent.getBooleanExtra(org.fossify.calendar.helpers.Medical.FORCE_NORMAL_EDITOR, false)
+                && !intent.getBooleanExtra(IS_DUPLICATE_INTENT, false)
+                && org.fossify.calendar.helpers.Medical.opensInForm(this, event)
+            ) {
+                runOnUiThread {
+                    startActivity(Intent(this, MedicalActivity::class.java).apply { putExtra(EVENT_ID, event.id) })
+                    finish()
+                }
+                return@ensureBackgroundThread
+            }
+
             mStoredCalendars =
                 calendarsDB.getCalendars().toMutableList() as ArrayList<CalendarEntity>
             val localCalendar =
@@ -354,6 +367,8 @@ class EventActivity : SimpleActivity() {
             // the checklist is not part of the event until it is saved: it is kept here too
             putBooleanArray("ck_done", BooleanArray(mChecklist.size) { mChecklist[it].done })
             putStringArray("ck_text", Array(mChecklist.size) { mChecklist[it].text })
+            putIntArray("ck_level", IntArray(mChecklist.size) { mChecklist[it].level })
+            putBooleanArray("ck_coll", BooleanArray(mChecklist.size) { mChecklist[it].collapsed })
             putBoolean("ck_shown", mChecklistShown)
             putBoolean("ck_saved", true)
         }
@@ -408,12 +423,14 @@ class EventActivity : SimpleActivity() {
         if (savedInstanceState.getBoolean("ck_saved", false)) {
             val done = savedInstanceState.getBooleanArray("ck_done") ?: BooleanArray(0)
             val text = savedInstanceState.getStringArray("ck_text") ?: emptyArray()
+            val level = savedInstanceState.getIntArray("ck_level") ?: IntArray(0)
+            val coll = savedInstanceState.getBooleanArray("ck_coll") ?: BooleanArray(0)
             mChecklist.clear()
             for (i in text.indices) {
-                mChecklist.add(DayIcons.CheckItem(done.getOrElse(i) { false }, text[i]))
+                mChecklist.add(DayIcons.CheckItem(done.getOrElse(i) { false }, text[i], level.getOrElse(i) { 0 }, coll.getOrElse(i) { false }))
             }
             mChecklistShown = savedInstanceState.getBoolean("ck_shown", false) || mChecklist.isNotEmpty()
-            mChecklistAdapter?.notifyDataSetChanged()
+            mChecklistAdapter?.refresh()
             updateChecklistUi()
         }
 
@@ -440,7 +457,7 @@ class EventActivity : SimpleActivity() {
         if (mDraftDisabled) return
         val key = draftKey() ?: return
         val original = DayIcons.checklistOf(mEvent.description)
-        val current = mChecklist.map { DayIcons.CheckItem(it.done, it.text) }
+        val current = mChecklist.map { DayIcons.CheckItem(it.done, it.text, it.level, it.collapsed) }
         if (current == original) {
             draftPrefs().edit().remove(key).apply()
             return
@@ -461,7 +478,12 @@ class EventActivity : SimpleActivity() {
             }
             obj.getAsJsonArray("items").map {
                 val o = it.asJsonObject
-                DayIcons.CheckItem(o.get("done").asBoolean, o.get("text").asString)
+                DayIcons.CheckItem(
+                    o.get("done").asBoolean,
+                    o.get("text").asString,
+                    o.get("level")?.asInt ?: 0,
+                    o.get("collapsed")?.asBoolean ?: false
+                )
             }
         } catch (e: Exception) {
             draftPrefs().edit().remove(key).apply()
@@ -538,6 +560,9 @@ class EventActivity : SimpleActivity() {
             }
 
             if (intent.getBooleanExtra(IS_DUPLICATE_INTENT, false)) {
+                // a copy of a medical appointment is a new one: it must not share the identifier
+                mExtraMarkers = mExtraMarkers.lines().filter { l -> !l.startsWith("[[MI:") && !l.startsWith("[[RD:") && !l.startsWith("[[MR:") && !l.startsWith("[[MA:") }
+                    .joinToString("") { l -> if (l.isEmpty()) "" else "\n$l" }
                 mEvent.id = null
                 eventToolbar.title = getString(R.string.new_event)
             } else {
@@ -749,16 +774,44 @@ class EventActivity : SimpleActivity() {
                 textColor = getProperTextColor(),
                 onChanged = { onChecklistChanged() },
                 onRemoved = { updateChecklistUi() },
-                onEnter = { pos -> addChecklistItem(pos + 1) },
                 startDrag = { holder -> mChecklistTouch?.startDrag(holder) }
             )
             mChecklistAdapter = adapter
             rv.adapter = adapter
             mChecklistTouch = androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
-                androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN,
+                androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN or
+                    androidx.recyclerview.widget.ItemTouchHelper.START or androidx.recyclerview.widget.ItemTouchHelper.END,
                 0
             ) {
+                private var dragDx = 0f
+
                 override fun isLongPressDragEnabled() = false
+
+                override fun onChildDraw(
+                    c: android.graphics.Canvas,
+                    recyclerView: androidx.recyclerview.widget.RecyclerView,
+                    viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                    dX: Float,
+                    dY: Float,
+                    actionState: Int,
+                    isCurrentlyActive: Boolean
+                ) {
+                    if (actionState == androidx.recyclerview.widget.ItemTouchHelper.ACTION_STATE_DRAG && isCurrentlyActive) {
+                        dragDx = dX
+                    }
+                    super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
+                }
+
+                override fun clearView(
+                    recyclerView: androidx.recyclerview.widget.RecyclerView,
+                    viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder
+                ) {
+                    super.clearView(recyclerView, viewHolder)
+                    val dx = dragDx
+                    dragDx = 0f
+                    val pos = viewHolder.adapterPosition
+                    recyclerView.post { adapter.dragFinished(pos, dx) }
+                }
 
                 override fun onMove(
                     recyclerView: androidx.recyclerview.widget.RecyclerView,
@@ -771,7 +824,6 @@ class EventActivity : SimpleActivity() {
 
                 override fun onSwiped(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder, direction: Int) {
                     adapter.remove(viewHolder.adapterPosition)
-                    updateChecklistUi()
                 }
             })
             mChecklistTouch?.attachToRecyclerView(rv)
@@ -786,19 +838,19 @@ class EventActivity : SimpleActivity() {
             binding.eventChecklistAdd.setOnClickListener {
                 mChecklistShown = true
                 if (mChecklist.isEmpty()) {
-                    addChecklistItem(0)
+                    addChecklistItem()
                 } else {
                     updateChecklistUi()
                 }
             }
-            binding.eventChecklistAddItem.setOnClickListener { addChecklistItem(mChecklist.size) }
+            binding.eventChecklistAddItem.setOnClickListener { addChecklistItem() }
             binding.eventChecklistRemove.setOnClickListener {
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setMessage(R.string.checklist_remove_confirm)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
                         mChecklist.clear()
                         mChecklistShown = false
-                        mChecklistAdapter?.notifyDataSetChanged()
+                        mChecklistAdapter?.refresh()
                         updateChecklistUi()
                         onChecklistChanged()
                     }
@@ -807,19 +859,15 @@ class EventActivity : SimpleActivity() {
             }
         }
         mChecklistShown = mChecklist.isNotEmpty()
-        mChecklistAdapter?.notifyDataSetChanged()
+        mChecklistAdapter?.refresh()
         updateChecklistUi()
     }
 
-    private fun addChecklistItem(position: Int) {
-        val pos = position.coerceIn(0, mChecklist.size)
-        mChecklist.add(pos, DayIcons.CheckItem(false, ""))
-        mChecklistAdapter?.focusPosition = pos
-        mChecklistAdapter?.notifyItemInserted(pos)
+    private fun addChecklistItem() {
         mChecklistShown = true
+        mChecklistAdapter?.addAtEnd()
         updateChecklistUi()
-        onChecklistChanged()
-        binding.eventChecklistList.scrollToPosition(pos)
+        mChecklistAdapter?.let { binding.eventChecklistList.scrollToPosition(it.lastPosition()) }
     }
 
     private fun updateChecklistUi() {
@@ -833,14 +881,14 @@ class EventActivity : SimpleActivity() {
     }
 
     private fun updateChecklistCount() {
-        val items = DayIcons.cleanChecklist(mChecklist)
+        val items = DayIcons.countable(DayIcons.cleanChecklist(mChecklist))
         binding.eventChecklistCount.text = if (items.isEmpty()) "" else "${items.count { it.done }}/${items.size}"
     }
 
     private fun onChecklistChanged() {
         updateChecklistCount()
         if (!mIsTaskMarked) return
-        val items = DayIcons.cleanChecklist(mChecklist)
+        val items = DayIcons.countable(DayIcons.cleanChecklist(mChecklist))
         if (items.isEmpty()) return
         val allDone = items.all { it.done }
         if (allDone != mTaskDone) {
@@ -1011,7 +1059,7 @@ class EventActivity : SimpleActivity() {
         val reminders = getReminders()
         return binding.eventTitle.text.toString() != mEvent.title ||
                 binding.eventLocation.text.toString() != mEvent.location ||
-                FacturaScripts.withMarker(DayIcons.withIcon(binding.eventDescription.text.toString(), mDayIconKey, mIsUnscheduled, mEventColor, mIsTaskMarked, mTaskDone, mChecklist), mProject, mProjectType, mFsExtras) != mEvent.description ||
+                FacturaScripts.withMarker(DayIcons.withIcon(binding.eventDescription.text.toString(), mDayIconKey, mIsUnscheduled, mEventColor, mIsTaskMarked, mTaskDone, mChecklist, mExtraMarkers), mProject, mProjectType, mFsExtras) != mEvent.description ||
                 binding.eventTimeZone.text != mEvent.getTimeZoneString() ||
                 reminders != mEvent.getReminders() ||
                 mRepeatInterval != mEvent.repeatInterval ||
@@ -1092,6 +1140,7 @@ class EventActivity : SimpleActivity() {
         mProjectType = FacturaScripts.markerType(mEvent.description)
         mFsExtras = FacturaScripts.markerExtras(mEvent.description)
         mDayIconKey = DayIcons.keyOf(mEvent.description)
+        mExtraMarkers = DayIcons.extrasOf(mEvent.description)
         mIsTaskMarked = DayIcons.isTask(mEvent.description)
         mTaskDone = mIsTaskMarked && DayIcons.isDone(mEvent.description)
         mChecklist.clear()
@@ -2074,7 +2123,7 @@ class EventActivity : SimpleActivity() {
             startTS = newStartTS
             endTS = newEndTS
             title = newTitle
-            description = FacturaScripts.withMarker(DayIcons.withIcon(binding.eventDescription.value, mDayIconKey, mIsUnscheduled, mEventColor, mIsTaskMarked, mTaskDone, mChecklist), mProject, mProjectType, mFsExtras)
+            description = FacturaScripts.withMarker(DayIcons.withIcon(binding.eventDescription.value, mDayIconKey, mIsUnscheduled, mEventColor, mIsTaskMarked, mTaskDone, mChecklist, mExtraMarkers), mProject, mProjectType, mFsExtras)
             reminder1Minutes = reminder1.minutes
             reminder2Minutes = reminder2.minutes
             reminder3Minutes = reminder3.minutes
@@ -2881,6 +2930,9 @@ class EventActivity : SimpleActivity() {
     private var mProject: FacturaScripts.Project? = null
     private var mProjectType: String? = null
     private var mDayIconKey: String? = null
+
+    // hidden marker lines of other tools (Metges...): not shown in the text, kept when the event is saved
+    private var mExtraMarkers = ""
     private var mPreImportId: String? = null
     private val ATTACH_REQUEST = 7311
     private var mDateTimeRefresh: (() -> Unit)? = null
